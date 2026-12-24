@@ -1,0 +1,41 @@
+name: Bun Build
+
+on:
+  pull_request:
+    branches: [ "main" ]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Bun build
+    runs-on: ubuntu-latest
+    env:
+      NEXT_TELEMETRY_DISABLED: 1
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: '1.4.x'
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Build Next.js site
+        run: bun run build
+
+      - name: Smoke-test the production site on Bun
+        run: |
+          cp -R public .next/standalone/
+          cp -R .next/static .next/standalone/.next/
+
+          HOSTNAME=127.0.0.1 PORT=3000 bun .next/standalone/server.js &
+          server_pid=$!
+          trap 'if kill -0 "$server_pid" 2>/dev/null; then kill "$server_pid"; fi' EXIT
+          bash tests/site-smoke.sh http://127.0.0.1:3000
