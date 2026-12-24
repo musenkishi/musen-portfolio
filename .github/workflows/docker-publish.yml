@@ -66,15 +66,22 @@ jobs:
       - name: Publish tested Docker image
         if: github.event_name == 'push'
         id: publish
+        shell: bash
         env:
           TAGS: ${{ steps.meta.outputs.tags }}
         run: |
           while IFS= read -r tag; do
             docker tag "$SMOKE_IMAGE" "$tag"
             docker push "$tag"
+            published_tag=$tag
           done <<< "${TAGS:?No image tags generated}"
-          image_ref=$(docker image inspect --format '{{index .RepoDigests 0}}' "$SMOKE_IMAGE")
-          echo "image_ref=$image_ref" >> "$GITHUB_OUTPUT"
+          image_ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$published_tag" |
+            awk -v prefix="${published_tag%:*}@" 'index($0, prefix) == 1')
+          if [[ ! $image_ref =~ ^[^[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+            printf 'Expected one published digest for %s, got: %s\n' "$published_tag" "$image_ref" >&2
+            exit 1
+          fi
+          printf 'image_ref=%s\n' "$image_ref" >> "$GITHUB_OUTPUT"
 
       # Keep private images out of the public Rekor log; do not force log uploads.
       - name: Sign the published Docker image
