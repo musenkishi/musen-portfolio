@@ -68,9 +68,8 @@ typings/
 # Yarn Integrity file
 .yarn-integrity
 
-# dotenv environment variables file
-.env
-.env.test
+.env*
+stack.env
 
 # parcel-bundler cache (https://parceljs.org/)
 .cache

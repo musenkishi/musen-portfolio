@@ -80,9 +80,27 @@ This project uses:
 - GitHub Actions for CI/CD
 - GitHub Container Registry for Docker images
 
+## Pull Request Checks
+
+Two GitHub Actions workflows run on pull requests to `main`, including Dependabot PRs:
+
+- **Bun build** installs dependencies from the frozen Bun lockfile, runs `bun run build`, and starts the standalone Next.js server with Bun.
+- **Docker smoke tests** builds and starts the production image with its default command.
+
+Both workflows check rendered pages, a 404 response, generated CSS and JavaScript, and the public 3D model without runtime secrets.
+
+To run the Docker smoke tests locally (requires Docker, Bash, and curl):
+
+```bash
+docker build -t portfolio:smoke .
+bash tests/docker-smoke.sh portfolio:smoke
+```
+
+Dependabot checks Bun packages, Docker base images, and GitHub Actions weekly.
+
 ## Deployment
 
-The site is automatically deployed to production when changes are pushed to the main branch. The Docker image is built and pushed to GitHub Container Registry using GitHub Actions.
+The site is automatically deployed to production when changes are pushed to the main branch. GitHub Actions pushes the tested Docker image to GitHub Container Registry only after the smoke tests pass.
 
 ## Learn More
 
