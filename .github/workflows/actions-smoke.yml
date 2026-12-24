@@ -1,0 +1,19 @@
+name: Actions Smoke Tests
+
+on:
+  pull_request:
+    branches: [ "main" ]
+    paths:
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - '.github/dependabot.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  publishing:
+    name: Registry and signing
+    uses: ./.github/workflows/docker-build.yml
+    with:
+      test-publishing: true
