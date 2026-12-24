@@ -1,0 +1,164 @@
+name: Reusable Docker Build
+
+on:
+  workflow_call:
+    inputs:
+      test-publishing:
+        type: boolean
+        default: false
+
+env:
+  REGISTRY: ghcr.io
+  IMAGE_NAME: ${{ github.repository }}
+  SMOKE_IMAGE: portfolio:smoke
+  TEST_REGISTRY_CONTAINER: actions-test-registry-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  build:
+    name: Docker smoke tests
+
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f95db51fddba0c2d1ec667646a06c2ce06100226 # v3.0.0
+
+      - name: Extract Docker metadata
+        id: meta
+        uses: docker/metadata-action@96383f45573cb7f253c731d3b3ab81c87ef81934 # v5.0.0
+        with:
+          images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
+
+      - name: Check pull request metadata
+        if: inputs.test-publishing
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+          LABELS: ${{ steps.meta.outputs.labels }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          grep -Fx "$REGISTRY/${GITHUB_REPOSITORY,,}:pr-$PR_NUMBER" <<< "$TAGS"
+          grep -Fx "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" <<< "$LABELS"
+
+      - name: Build and load production Docker image
+        uses: docker/build-push-action@0565240e2d4ab88bba5387d719585280857ece09 # v5.0.0
+        with:
+          context: .
+          load: true
+          tags: ${{ env.SMOKE_IMAGE }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Smoke-test production Docker image
+        run: bash tests/docker-smoke.sh "$SMOKE_IMAGE"
+
+      - name: Install cosign
+        if: github.event_name == 'push' || inputs.test-publishing
+        uses: sigstore/cosign-installer@59acb6260d9c0ba8f4a2f9d9b48431a222b68e20 # v3.5.0
+        with:
+          cosign-release: 'v2.2.4'
+
+      - name: Start authenticated test registry
+        if: inputs.test-publishing
+        run: |
+          auth_dir="$RUNNER_TEMP/$TEST_REGISTRY_CONTAINER"
+          mkdir "$auth_dir"
+          docker run --rm --entrypoint htpasswd httpd:2.4-alpine \
+            -Bbn test-user test-password > "$auth_dir/htpasswd"
+          docker run --detach --name "$TEST_REGISTRY_CONTAINER" \
+            --publish 127.0.0.1::5000 \
+            --volume "$auth_dir:/auth:ro" \
+            --env REGISTRY_AUTH=htpasswd \
+            --env REGISTRY_AUTH_HTPASSWD_REALM="Test Registry" \
+            --env REGISTRY_AUTH_HTPASSWD_PATH=/auth/htpasswd \
+            registry:2
+          address=$(docker port "$TEST_REGISTRY_CONTAINER" 5000/tcp)
+          if [[ ! $address =~ ^127\.0\.0\.1:[0-9]+$ ]]; then
+            printf 'Expected a loopback registry address, got: %s\n' "$address" >&2
+            exit 1
+          fi
+          for attempt in {1..30}; do
+            if status=$(curl --silent --max-time 2 --output /dev/null --write-out '%{http_code}' \
+              "http://$address/v2/") && [ "$status" = 401 ]; then
+              echo "TEST_REGISTRY=$address" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 1
+          done
+          echo "Test registry did not become ready with authentication" >&2
+          exit 1
+
+      - name: Log into registry
+        if: github.event_name == 'push' || inputs.test-publishing
+        uses: docker/login-action@343f7c4344506bcbf9b4de18042ae17996df046d # v3.0.0
+        with:
+          registry: ${{ !inputs.test-publishing && env.REGISTRY || env.TEST_REGISTRY }}
+          username: ${{ inputs.test-publishing && 'test-user' || github.actor }}
+          password: ${{ inputs.test-publishing && 'test-password' || github.token }}
+
+      - name: Test registry push and image signing
+        if: inputs.test-publishing
+        shell: bash
+        env:
+          COSIGN_PASSWORD: test-password
+        run: |
+          image="$TEST_REGISTRY/portfolio:smoke"
+          docker tag "$SMOKE_IMAGE" "$image"
+          docker push "$image"
+          image_ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$image" |
+            awk -v prefix="${image%:*}@" 'index($0, prefix) == 1')
+          if [[ ! $image_ref =~ ^[^[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+            printf 'Expected one test digest for %s, got: %s\n' "$image" "$image_ref" >&2
+            exit 1
+          fi
+          keydir=$(mktemp -d)
+          trap 'rm -f "$keydir/cosign.key" "$keydir/cosign.pub"; rmdir "$keydir"' EXIT
+          cosign generate-key-pair --output-key-prefix "$keydir/cosign"
+          cosign sign --yes --key "$keydir/cosign.key" --allow-http-registry \
+            --tlog-upload=false "$image_ref"
+          cosign verify --key "$keydir/cosign.pub" --allow-http-registry \
+            --insecure-ignore-tlog "$image_ref"
+
+      - name: Remove test registry
+        if: always() && inputs.test-publishing
+        run: |
+          if docker inspect "$TEST_REGISTRY_CONTAINER" >/dev/null 2>&1; then
+            docker rm --force "$TEST_REGISTRY_CONTAINER"
+          fi
+          auth_dir="$RUNNER_TEMP/$TEST_REGISTRY_CONTAINER"
+          if [ -d "$auth_dir" ]; then
+            rm -f "$auth_dir/htpasswd"
+            rmdir "$auth_dir"
+          fi
+
+      - name: Publish tested Docker image
+        if: github.event_name == 'push' && !inputs.test-publishing
+        id: publish
+        shell: bash
+        env:
+          TAGS: ${{ steps.meta.outputs.tags }}
+        run: |
+          while IFS= read -r tag; do
+            docker tag "$SMOKE_IMAGE" "$tag"
+            docker push "$tag"
+            published_tag=$tag
+          done <<< "${TAGS:?No image tags generated}"
+          image_ref=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$published_tag" |
+            awk -v prefix="${published_tag%:*}@" 'index($0, prefix) == 1')
+          if [[ ! $image_ref =~ ^[^[:space:]]+@sha256:[0-9a-f]{64}$ ]]; then
+            printf 'Expected one published digest for %s, got: %s\n' "$published_tag" "$image_ref" >&2
+            exit 1
+          fi
+          printf 'image_ref=%s\n' "$image_ref" >> "$GITHUB_OUTPUT"
+
+      # Keep private images out of the public Rekor log; do not force log uploads.
+      - name: Sign the published Docker image
+        if: github.event_name == 'push' && !inputs.test-publishing
+        env:
+          IMAGE_REF: ${{ steps.publish.outputs.image_ref }}
+        run: cosign sign --yes "$IMAGE_REF"

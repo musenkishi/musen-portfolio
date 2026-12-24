@@ -82,12 +82,14 @@ This project uses:
 
 ## Pull Request Checks
 
-Two GitHub Actions workflows run on pull requests to `main`, including Dependabot PRs:
+Bun and Docker smoke checks run on every pull request to `main`, including Dependabot PRs:
 
 - **Bun build** installs dependencies from the frozen Bun lockfile, runs `bun run build`, and starts the standalone Next.js server with Bun.
 - **Docker smoke tests** builds and starts the production image with its default command.
 
 Both workflows check rendered pages, a 404 response, generated CSS and JavaScript, and the public 3D model without runtime secrets.
+
+PRs that change GitHub Actions or Dependabot configuration also test registry login and image signing locally, without publishing to GHCR.
 
 To run the Docker smoke tests locally (requires Docker, Bash, and curl):
 
