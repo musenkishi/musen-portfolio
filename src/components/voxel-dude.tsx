@@ -62,15 +62,30 @@ const Model = ({ hide }: ModelProps) => {
         <animated.group {...props}>
           <mesh
             geometry={nodes.shadow.geometry}
-            material={materials.ShadowMaterial}
             position={[-2.43, 0, -3.98]}
             scale={[5.73, 1, 5.73]}
-          />
+          >
+            <meshPhysicalMaterial
+              map={materials.ShadowMaterial.map}
+              roughness={materials.ShadowMaterial.roughness}
+              metalness={materials.ShadowMaterial.metalness}
+              transparent
+              opacity={materials.ShadowMaterial.opacity}
+              specularIntensity={0}
+            />
+          </mesh>
           <mesh
             geometry={nodes.dude.geometry}
-            material={materials.DudeMaterial}
             rotation={[Math.PI / 2, 0, 0]}
-          />
+          >
+            <meshPhysicalMaterial
+              map={materials.DudeMaterial.map}
+              roughness={materials.DudeMaterial.roughness}
+              metalness={materials.DudeMaterial.metalness}
+              side={materials.DudeMaterial.side}
+              specularIntensity={0}
+            />
+          </mesh>
         </animated.group>
       )
   )
