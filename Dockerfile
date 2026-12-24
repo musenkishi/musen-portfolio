@@ -1,5 +1,5 @@
 # --- Stage 1: Build using Bun ---
-FROM oven/bun:1.4 AS builder
+FROM oven/bun:1.5 AS builder
 WORKDIR /app
 
 ENV NEXT_TELEMETRY_DISABLED=1
