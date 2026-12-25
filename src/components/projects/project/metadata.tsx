@@ -2,10 +2,10 @@ import Badge from "@/src/components/badge"
 import InlineLink from "@/src/components/link/inline-link"
 import SkillStack from "@/src/components/root/skill-stack"
 import Tooltip from "@/src/components/tooltip"
-import { isRepositoryData, RepositoryData } from "@/src/external/github"
+import RelativeTime from "@/src/components/relative-time"
+import { RepositoryData, tryGetRepoLastUpdate } from "@/src/external/github"
 import { MetaLink, StaticMetaData } from "@/src/types/projects/project"
-import { FC, Suspense } from "react"
-import GitHubRelativeTime from "./metadata-relative-time"
+import { FC, ReactNode, Suspense } from "react"
 import { Skeleton } from "@/components/components/ui/skeleton"
 
 type MetadataProps = {
@@ -23,7 +23,7 @@ const MetaBadge: FC<{ badge: string }> = ({ badge }) => (
 )
 
 type MetaValueProps = {
-  value: string | string[] | MetaLink[] | RepositoryData
+  value: string | string[] | MetaLink[]
 }
 
 const isStringArray = (value: unknown): value is string[] => {
@@ -91,25 +91,42 @@ const MetaValue: FC<MetaValueProps> = ({ value }) => {
     if (isMetaLink(value)) {
       return <MetaLinkComponent links={value} />
     }
-  } else if (isRepositoryData(value)) {
-    return (
-      <Suspense fallback={<Skeleton className="w-20 h-3 rounded-xs" />}>
-        <GitHubRelativeTime data={value} />
-      </Suspense>
-    )
   } else {
     return <span>{value as string}</span>
   }
 }
 
+const MetaRowLayout: FC<MetaBadgeProps & { children: ReactNode }> = ({
+  badge,
+  children,
+}) => (
+  <div className="flex flex-row text-sm font-mono gap-4 md:items-center items-baseline">
+    <MetaBadge badge={badge} />
+    {children}
+  </div>
+)
+
 type MetaRowProps = MetaBadgeProps & MetaValueProps
 
 const MetaRow: FC<MetaRowProps> = ({ badge, value }) => (
-  <div className="flex flex-row text-sm font-mono gap-4 md:items-center items-baseline">
-    <MetaBadge badge={badge} />
+  <MetaRowLayout badge={badge}>
     <MetaValue value={value} />
-  </div>
+  </MetaRowLayout>
 )
+
+const LAST_UPDATE_BADGE = "Last update"
+
+const LastUpdateRow: FC<{ repository: RepositoryData }> = async ({
+  repository,
+}) => {
+  const lastUpdated = await tryGetRepoLastUpdate(repository)
+  if (!lastUpdated) return null
+  return (
+    <MetaRowLayout badge={LAST_UPDATE_BADGE}>
+      <RelativeTime date={new Date(lastUpdated)} />
+    </MetaRowLayout>
+  )
+}
 
 const Metadata: FC<MetadataProps> = ({ metadata }) => {
   return (
@@ -122,7 +139,15 @@ const Metadata: FC<MetadataProps> = ({ metadata }) => {
       )}
       {metadata.link && <MetaRow badge="Link" value={metadata.link} />}
       {metadata.repository && (
-        <MetaRow badge="Last update" value={metadata.repository} />
+        <Suspense
+          fallback={
+            <MetaRowLayout badge={LAST_UPDATE_BADGE}>
+              <Skeleton className="w-20 h-3 rounded-xs" />
+            </MetaRowLayout>
+          }
+        >
+          <LastUpdateRow repository={metadata.repository} />
+        </Suspense>
       )}
     </div>
   )

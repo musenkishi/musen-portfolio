@@ -1,9 +1,9 @@
 import { FC, Suspense } from "react"
-import { getRepoLastUpdate } from "../external/github"
+import { tryGetRepoLastUpdate } from "../external/github"
 import RelativeTime from "./relative-time"
 
 const Footer: FC = async () => {
-  const lastUpdated = await getRepoLastUpdate({
+  const lastUpdated = await tryGetRepoLastUpdate({
     owner: "musenkishi",
     repository: "musen-portfolio",
   })
@@ -13,12 +13,14 @@ const Footer: FC = async () => {
       <div>
         &copy; {new Date().getFullYear()} Freddie Lust-Hed. All Rights Reserved.
       </div>
-      <div className="text-xs">
-        Latest update:{" "}
-        <Suspense fallback="">
-          <RelativeTime date={new Date(lastUpdated)} />
-        </Suspense>
-      </div>
+      {lastUpdated && (
+        <div className="text-xs">
+          Latest update:{" "}
+          <Suspense fallback="">
+            <RelativeTime date={new Date(lastUpdated)} />
+          </Suspense>
+        </div>
+      )}
     </footer>
   )
 }
