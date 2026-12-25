@@ -80,7 +80,28 @@ This project uses:
 - GitHub Actions for CI/CD
 - GitHub Container Registry for Docker images
 
+## Testing
+
+Unit tests use [Vitest](https://vitest.dev) and live next to the code they test (`*.test.ts(x)`). End-to-end tests use [Playwright](https://playwright.dev) and live in `e2e/`. Both need Node.js.
+
+```bash
+bun run test        # unit tests
+bun run test:watch  # unit tests in watch mode
+```
+
+The end-to-end tests run against the production build in Chromium on desktop and mobile viewports:
+
+```bash
+bunx playwright install chromium  # first time only
+bun run build
+bun run test:e2e
+```
+
+To test an already running site instead (e.g. `bun dev`), set `PLAYWRIGHT_BASE_URL=http://localhost:3000`.
+
 ## Pull Request Checks
+
+The **Tests** workflow runs the Vitest unit tests and Playwright end-to-end tests on pull requests to `main` that change the website (source, assets, dependencies, or build and test configuration). On failure, the Playwright report and traces are uploaded as a workflow artifact.
 
 Bun and Docker smoke checks run on every pull request to `main`, including Dependabot PRs:
 

@@ -4,16 +4,6 @@ export type RepositoryData = {
   token?: string
 }
 
-export const isRepositoryData = (obj: unknown): obj is RepositoryData => {
-  if (typeof obj !== "object" || obj === null) return false
-  return (
-    "owner" in obj &&
-    typeof obj.owner === "string" &&
-    "repository" in obj &&
-    typeof obj.repository === "string"
-  )
-}
-
 export const getRepoLastUpdate = async (
   repositoryData: RepositoryData
 ): Promise<string> => {
@@ -38,4 +28,16 @@ export const getRepoLastUpdate = async (
 
   const [latestCommit] = await response.json()
   return new Date(latestCommit.commit.author.date).toISOString()
+}
+
+export const tryGetRepoLastUpdate = async (
+  repositoryData: RepositoryData
+): Promise<string | undefined> => {
+  try {
+    return await getRepoLastUpdate(repositoryData)
+  } catch (error) {
+    const { owner, repository } = repositoryData
+    console.error(`Could not get last update for ${owner}/${repository}`, error)
+    return undefined
+  }
 }

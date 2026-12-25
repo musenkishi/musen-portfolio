@@ -38,11 +38,9 @@ const NavBreadCrumb: FC<NavBreadCrumbProps> = ({ paths, badge }) => {
             return (
               <Fragment key={index}>
                 <BreadcrumbItem>
-                  <BreadcrumbPage>
-                    <Button asChild variant="link" size="link" className="font-bold">
-                      <PageLink href={path.href}>{path.label}</PageLink>
-                    </Button>
-                  </BreadcrumbPage>
+                  <Button asChild variant="link" size="link" className="font-bold">
+                    <PageLink href={path.href}>{path.label}</PageLink>
+                  </Button>
                 </BreadcrumbItem>
                 {index < paths.length - 1 && <BreadcrumbSeparator />}
               </Fragment>
